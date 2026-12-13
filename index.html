@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Peta Klaster Kabupaten/Kota Provinsi Lampung — K-Means Clustering</title>
+  <link rel="stylesheet" href="assets/vendor/leaflet.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-badge">LAMPUNG GIS</div>
+      <div>
+        <h1>Peta Klaster Kabupaten/Kota Provinsi Lampung</h1>
+        <p class="subtitle">Pemetaan spasial wilayah &amp; analisis K-Means Clustering interaktif (15 Kabupaten/Kota)</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="kpi-pill">
+        <span class="kpi-label">Engine</span>
+        <strong id="kpiEngine">Python</strong>
+      </div>
+      <div class="kpi-pill">
+        <span class="kpi-label">Klaster (k)</span>
+        <strong id="kpiK">3</strong>
+      </div>
+      <div class="kpi-pill">
+        <span class="kpi-label">Inertia J(k)</span>
+        <strong id="kpiInertia">-</strong>
+      </div>
+      <div class="kpi-pill">
+        <span class="kpi-label">Silhouette</span>
+        <strong id="kpiSilhouette">-</strong>
+      </div>
+      <button id="btnExportCsv" class="btn btn-primary" type="button">Unduh Hasil CSV</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Sidebar Kontrol -->
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>1. Sumber Data</h2>
+          <button id="btnResetDefault" class="btn-link" type="button">Reset Bawaan</button>
+        </div>
+        <div class="dataset-status" id="datasetStatus">
+          Dataset aktif: <strong>lampung_climate.csv</strong> (15 Kab/Kota)
+        </div>
+        <label class="upload-box" for="csvFileInput">
+          <span class="upload-title">Unggah Dataset CSV Sendiri</span>
+          <span class="upload-hint">Wajib ada kolom Kabupaten/Kota + fitur numerik (atau kolom Cluster)</span>
+          <input id="csvFileInput" type="file" accept=".csv,text/csv" />
+        </label>
+        <div id="uploadError" class="alert-error hidden"></div>
+      </section>
+
+      <section class="panel" id="periodPanel">
+        <div class="panel-header">
+          <h2>2. Filter Periode</h2>
+        </div>
+        <div class="form-group">
+          <label for="periodModeSelect">Rentang Waktu</label>
+          <select id="periodModeSelect">
+            <option value="all">Semua Periode (Rata-rata 2024–2025)</option>
+            <option value="year:2024">Tahun 2024</option>
+            <option value="year:2025">Tahun 2025</option>
+            <option value="month">Pilih Bulan Tertentu</option>
+          </select>
+        </div>
+        <div class="form-group hidden" id="monthSelectGroup">
+          <label for="monthSelect">Bulan Spesifik</label>
+          <select id="monthSelect"></select>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>3. Parameter Clustering</h2>
+        </div>
+
+        <div class="form-group hidden" id="clusterModeGroup">
+          <label for="clusterModeSelect">Sumber Label Klaster</label>
+          <select id="clusterModeSelect">
+            <option value="kmeans">Hitung K-Means Otomatis</option>
+            <option value="csv">Gunakan Kolom Cluster dari CSV</option>
+          </select>
+        </div>
+
+        <div id="kmeansControls">
+          <div class="form-group">
+            <div class="label-row">
+              <label for="kSlider">Jumlah Klaster (k)</label>
+              <span class="value-badge" id="kValueBadge">3</span>
+            </div>
+            <input id="kSlider" type="range" min="2" max="6" step="1" value="3" />
+          </div>
+
+          <div class="form-group">
+            <label>Fitur Numerik yang Digunakan</label>
+            <div id="featureCheckboxes" class="checkbox-list"></div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="scaleSelect">Normalisasi</label>
+              <select id="scaleSelect">
+                <option value="zscore" selected>Z-Score</option>
+                <option value="minmax">Min-Max (0–1)</option>
+                <option value="none">Tanpa Normalisasi</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="initSelect">Inisialisasi</label>
+              <select id="initSelect">
+                <option value="kmeans++" selected>K-Means++</option>
+                <option value="random">Acak (Seed)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="seedInput">Random Seed (Reproduksibilitas)</label>
+            <input id="seedInput" type="number" value="42" min="1" max="99999" />
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-note">
+        <h2>Catatan Algoritma</h2>
+        <p id="algoSummaryText">
+          Menghitung klaster dengan jarak Euclidean, stopping criterion pergeseran centroid &le; 1e-6.
+        </p>
+      </section>
+    </aside>
+
+    <!-- Konten Utama -->
+    <div class="main-content">
+      <!-- Peta & Detail Terpilih -->
+      <section class="map-section">
+        <div class="panel map-panel">
+          <div class="map-toolbar">
+            <div class="toolbar-left">
+              <h2>Peta Sebaran Klaster Kabupaten/Kota</h2>
+              <div id="clusterFilterPills" class="filter-pills"></div>
+            </div>
+            <div class="toolbar-right">
+              <label class="toggle-chip">
+                <input id="toggleLabels" type="checkbox" checked />
+                <span>Label Wilayah</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="toggleBasemap" type="checkbox" checked />
+                <span>Peta Dasar</span>
+              </label>
+              <button id="btnResetZoom" class="btn btn-secondary" type="button">Reset Zoom</button>
+            </div>
+          </div>
+
+          <div class="map-and-detail">
+            <div id="lampungMap" class="map-canvas"></div>
+            <aside class="region-detail-card" id="regionDetailCard">
+              <div class="detail-empty">
+                <div class="detail-icon">&#128506;</div>
+                <h3>Pilih Kabupaten / Kota</h3>
+                <p>Klik salah satu wilayah di peta atau tabel untuk melihat detail klaster, nilai indikator, dan perbandingan tahunan.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- Profil Kuantitatif Tiap Klaster -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Profil Kuantitatif &amp; Anggota Tiap Klaster</h2>
+          <span class="muted-text">Klik nama kabupaten/kota untuk menyorot lokasi di peta</span>
+        </div>
+        <div id="clusterCardsGrid" class="cluster-cards-grid"></div>
+      </section>
+
+      <!-- Visualisasi Evaluasi -->
+      <section class="charts-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Evaluasi Jumlah Klaster (Kurva Elbow)</h2>
+            <span class="muted-text" id="elbowBestHint"></span>
+          </div>
+          <svg id="elbowChartSvg" class="chart-svg"></svg>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Sebaran 2D Wilayah &amp; Centroid</h2>
+            <div class="axis-selectors">
+              <select id="scatterXSelect" aria-label="Sumbu X"></select>
+              <span>vs</span>
+              <select id="scatterYSelect" aria-label="Sumbu Y"></select>
+            </div>
+          </div>
+          <svg id="scatterChartSvg" class="chart-svg"></svg>
+        </div>
+      </section>
+
+      <!-- Tabel Lengkap Kabupaten/Kota -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Daftar Lengkap Kabupaten/Kota &amp; Klaster</h2>
+          <div class="table-actions">
+            <input id="searchRegionInput" type="search" placeholder="Cari kabupaten/kota..." />
+          </div>
+        </div>
+        <div class="table-wrapper">
+          <table id="regionTable">
+            <thead id="regionTableHead"></thead>
+            <tbody id="regionTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="assets/vendor/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

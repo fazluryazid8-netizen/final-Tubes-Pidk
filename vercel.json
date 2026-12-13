@@ -1,0 +1,9 @@
+{
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "functions": {
+    "api/cluster.py": {
+      "includeFiles": "{python/**,data/lampung_climate.csv}"
+    }
+  }
+}
