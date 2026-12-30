@@ -14,8 +14,8 @@ import folium
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from folium.features import DivIcon
-from streamlit_folium import st_folium
 
 ROOT_DIR = Path(__file__).resolve().parent
 PYTHON_DIR = ROOT_DIR / "python"
@@ -101,6 +101,7 @@ def build_lampung_map(
         attr="Tiles &copy; Esri",
         control_scale=True,
     )
+    m.fit_bounds([[-5.92, 103.55], [-3.72, 105.92]])
 
     enriched_geojson = {"type": "FeatureCollection", "features": []}
     for feat in geojson["features"]:
@@ -168,15 +169,25 @@ def build_lampung_map(
             info = region_lookup.get(reg_name)
             badge = f"C{info['clusterIndex'] + 1}" if info else "-"
             html = (
-                f'<div style="font-size:10px;font-weight:600;color:#0f172a;'
-                f"background:rgba(255,255,255,0.9);padding:1px 5px;border-radius:4px;"
-                f'border:1px solid rgba(15,23,42,0.2);white-space:nowrap;display:inline-block;">'
+                f'<div style="pointer-events:none;font-size:10px;font-weight:600;color:#0f172a;'
+                f"background:rgba(255,255,255,0.92);padding:1px 5px;border-radius:4px;"
+                f'border:1px solid rgba(15,23,42,0.22);white-space:nowrap;display:inline-block;'
+                f'box-shadow:0 1px 2px rgba(0,0,0,0.1);">'
                 f'{short_region_name(reg_name)} <span style="color:#1d4ed8;font-weight:700;">{badge}</span></div>'
             )
             folium.Marker(
                 location=list(coords),
                 icon=DivIcon(icon_size=(100, 18), icon_anchor=(50, 9), html=html),
             ).add_to(m)
+
+    # Hilangkan bingkai kotak default Leaflet div-icon dan pastikan label tidak menutupi tooltip
+    m.get_root().header.add_child(
+        folium.Element(
+            "<style>.leaflet-div-icon{background:transparent!important;border:none!important;}"
+            ".leaflet-marker-pane{z-index:450!important;pointer-events:none!important;}"
+            ".leaflet-tooltip-pane{z-index:650!important;}</style>"
+        )
+    )
 
     return m
 
@@ -294,7 +305,7 @@ def main() -> None:
     with map_col:
         st.subheader("Peta Sebaran Klaster Provinsi Lampung")
         lampung_map = build_lampung_map(geojson, region_lookup, selected_features, show_labels)
-        st_folium(lampung_map, width=None, height=520, returned_objects=[])
+        components.html(lampung_map.get_root().render(), height=540)
 
     with leg_col:
         st.subheader("Legenda & Anggota")
@@ -353,7 +364,7 @@ def main() -> None:
             height=340,
             margin={"l": 20, "r": 20, "t": 20, "b": 30},
         )
-        st.plotly_chart(fig_elbow, use_container_width=True)
+        st.plotly_chart(fig_elbow, width="stretch")
 
     with chart2:
         st.subheader("Sebaran 2D Kabupaten/Kota & Centroid")
@@ -387,7 +398,7 @@ def main() -> None:
             height=300,
             margin={"l": 20, "r": 20, "t": 10, "b": 30},
         )
-        st.plotly_chart(fig_scatter, use_container_width=True)
+        st.plotly_chart(fig_scatter, width="stretch")
 
     # Tabel Lengkap
     st.subheader("Tabel Lengkap Kabupaten/Kota & Perbandingan Tahun")
@@ -411,7 +422,7 @@ def main() -> None:
         table_rows.append(row_data)
 
     df_out = pd.DataFrame(table_rows)
-    st.dataframe(df_out, use_container_width=True, hide_index=True)
+    st.dataframe(df_out, width="stretch", hide_index=True)
 
     csv_bytes = df_out.to_csv(index=False).encode("utf-8")
     st.download_button(
